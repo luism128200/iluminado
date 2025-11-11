@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Un Atardecer para Viri (en Canvas con Perritos)</title>
+    <!-- Carga la fuente 'Dancing Script' de Google Fonts --><link href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden; /* Ocupa toda la pantalla */
+            background-color: #0f0c29; /* Fondo oscuro por si algo falla */
+            font-family: 'Inter', sans-serif; /* Fuente base */
+        }
+        canvas {
+            display: block;
+            cursor: pointer; /* Indica que se puede hacer clic */
+            background-color: #0f0c29; /* Fondo oscuro para el canvas mismo */
+        }
+    </style>
+</head>
+<body>
+
+    <!-- El lienzo donde se dibujará toda la animación --><canvas id="sceneCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('sceneCanvas');
+        const ctx = canvas.getContext('2d');
+
+        let width = canvas.width = window.innerWidth;
+        let height = canvas.height = window.innerHeight;
+
+        // Arrays para todos nuestros elementos dinámicos
+        let stars = [];
+        let shootingStars = [];
+        let mountainFlowers = [];
+        let clickParticles = [];
+        let runningDogs = []; // ¡Array para los perritos!
+        let promptVisible = true; // <-- variable para controlar la visibilidad del prompt
+        let promptPulse = 0; // <-- NUEVA variable para la animación de pulso
+
+        // Definición de las siluetas de las montañas (puntos en porcentaje)
+        const mountainBackPoints = [
+            { x: 0, y: 60 }, { x: 15, y: 70 }, { x: 30, y: 50 }, { x: 45, y: 75 },
+            { x: 60, y: 45 }, { x: 75, y: 65 }, { x: 90, y: 55 }, { x: 100, y: 70 }
+        ];
+        const mountainFrontPoints = [
+            { x: 0, y: 70 }, { x: 20, y: 80 }, { x: 35, y: 60 }, { x: 50, y: 85 },
+            { x: 65, y: 55 }, { x: 80, y: 75 }, { x: 100, y: 60 }
+        ];
+
+        // Paleta de colores para las flores
+        const flowerColors = ['#e0b0ff', '#fda4af', '#fef08a', '#a7f3d0', '#bfdbfe', '#ffedd5'];
+
+        // --- CLASES DE ANIMACIÓN ---
+
+        /**
+         * Clase para las partículas de clic (Flores y Mariposas)
+         */
+        class Particle {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.size = Math.random() * 10 + 8; // Más grandes
+                this.opacity = 1;
+                this.vy = - (Math.random() * 1.5 + 1); // Más rápido hacia arriba
+                this.vx = (Math.random() - 0.5) * 2;
+                this.rotation = Math.random() * Math.PI * 2;
+                this.rotationSpeed = (Math.random() - 0.5) * 0.03;
+                this.type = Math.random() > 0.4 ? 'flower' : 'butterfly'; // 60% flores, 40% mariposas
+                this.color = flowerColors[Math.floor(Math.random() * flowerColors.length)];
+                this.wingFlap = Math.random() * Math.PI; // Fase de aleteo para mariposas
+            }
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.opacity -= 0.015; // Desvanecimiento gradual
+                this.rotation += this.rotationSpeed;
+                this.wingFlap += 0.3; // Mover alas
+            }
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = Math.max(0, this.opacity);
+                ctx.translate(this.x, this.y);
+                ctx.rotate(this.rotation);
+                ctx.fillStyle = this.color;
+                ctx.shadowColor = this.color;
+                ctx.shadowBlur = 10 * this.opacity;
+
+                if (this.type === 'flower') {
+                    // Dibuja 5 pétalos
+                    for (let i = 0; i < 5; i++) {
+                        ctx.beginPath();
+                        ctx.ellipse(Math.cos(i * Math.PI * 2 / 5) * this.size / 2, Math.sin(i * Math.PI * 2 / 5) * this.size / 2, this.size / 1.8, this.size / 3, i * Math.PI * 2 / 5, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                    // Centro amarillo
+                    ctx.fillStyle = '#fef08a';
+                    ctx.beginPath();
+                    ctx.arc(0, 0, this.size / 4, 0, Math.PI * 2);
+                    ctx.fill();
+                } else {
+                    // Dibuja una mariposa (dos alas elípticas)
+                    const wingAngle = Math.sin(this.wingFlap) * 0.6; // Ángulo de aleteo
+                    ctx.beginPath();
+                    ctx.ellipse(-this.size / 1.5, 0, this.size, this.size / 1.5, wingAngle, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.beginPath();
+                    ctx.ellipse(this.size / 1.5, 0, this.size, this.size / 1.5, -wingAngle, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                ctx.restore();
+            }
+        }
+
+        /**
+         * Clase para Estrellas Fugaces
+         */
+        class ShootingStar {
+            constructor() {
+                this.reset();
+            }
+            reset() {
+                this.x = Math.random() * width;
+                this.y = Math.random() * height * 0.2; // Solo en el 20% superior
+                this.len = Math.random() * 80 + 20;
+                this.speed = Math.random() * 8 + 5;
+                this.opacity = 1;
+                this.wait = Math.random() * 500 + 300; // Tiempo de espera antes de aparecer
+            }
+            update() {
+                if (this.wait > 0) {
+                    this.wait--;
+                    return;
+                }
+                this.x += this.speed;
+                this.y += this.speed * 0.6; // Angulo de caída
+                this.opacity -= 0.01;
+                if (this.opacity <= 0) {
+                    this.reset();
+                }
+            }
+            draw() {
+                if (this.wait > 0) return;
+                ctx.save();
+                ctx.globalAlpha = this.opacity;
+                // La estela es un degradado
+                const gradient = ctx.createLinearGradient(this.x, this.y, this.x - this.len, this.y - this.len * 0.6);
+                gradient.addColorStop(0, 'rgba(255, 255, 255, 1)');
+                gradient.addColorStop(1, 'rgba(255, 255, 255, 0)');
+                ctx.strokeStyle = gradient;
+                ctx.lineWidth = 2.5;
+                ctx.lineCap = 'round';
+                ctx.shadowColor = 'white';
+                ctx.shadowBlur = 10;
+                ctx.beginPath();
+                ctx.moveTo(this.x, this.y);
+                ctx.lineTo(this.x - this.len, this.y - this.len * 0.6);
+                ctx.stroke();
+                ctx.restore();
+            }
+        }
+
+        /**
+         * Clase para los perritos corriendo
+         */
+        class RunningDog {
+            constructor() {
+                this.color = '#deb887'; // Café claro (BurlyWood)
+                this.speed = Math.random() * 2 + 1; // Velocidad de 1 a 3
+                this.size = Math.random() * 15 + 30; // Tamaño base
+                this.frame = Math.random() * 100; // Para el ciclo de animación de patas
+                this.mountainOffset = Math.random() * 10 - 5; // Pequeño ajuste vertical sobre la montaña
+                this.reset();
+            }
+
+            reset() {
+                this.x = -this.size - Math.random() * width * 0.5; // Empieza fuera de la pantalla a la izquierda
+                // ALMACENAMOS EL % X para usarlo en getMountainY
+                this.xPercent = this.x / width; 
+                // La Y inicial se calcula en base a la montaña
+                this.y = this.getMountainY() - (this.size * 0.4) + this.mountainOffset; // Ajustar por el centro del perro
+            }
+
+            getMountainY() {
+                // Obtener la altura de la montaña en la posición actual del perrito
+                const xNormalized = this.x / width; // Convertir posición x a porcentaje (0-1)
+                const mountainHeightPx = getMountainHeight('front', xNormalized) * height / 100;
+                return height - mountainHeightPx; // La y desde la parte superior del canvas
+            }
+
+            update() {
+                this.x += this.speed;
+                // ACTUALIZAR LA Y PARA SEGUIR LA MONTAÑA
+                this.y = this.getMountainY() - (this.size * 0.4) + this.mountainOffset; 
+
+                this.frame += 0.15 * this.speed; // La animación de patas depende de la velocidad
+                if (this.x > width + this.size) {
+                    this.reset(); // Reiniciar si sale por la derecha
+                }
+            }
+
+            draw() {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.scale(0.7, 0.7); // Escalar el perro para hacerlo más pequeño
+
+                const legPhase = Math.sin(this.frame * 0.8) * 8; // Movimiento de patas
+                const bodyBob = Math.sin(this.frame * 0.8 + Math.PI / 2) * 4; // Salto del cuerpo
+
+                ctx.fillStyle = this.color;
+                ctx.strokeStyle = '#a0522d'; // Marrón más oscuro para contornos
+                ctx.lineWidth = 2;
+
+                // Cuerpo
+                ctx.beginPath();
+                ctx.ellipse(0, bodyBob, this.size * 0.8, this.size * 0.4, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+
+                // Cabeza
+                ctx.beginPath();
+                ctx.ellipse(this.size * 0.7, bodyBob - this.size * 0.2, this.size * 0.3, this.size * 0.25, -0.2, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+
+                // Hocico
+                ctx.beginPath();
+                ctx.ellipse(this.size * 0.85, bodyBob - this.size * 0.1, this.size * 0.15, this.size * 0.08, -0.2, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+
+                // Nariz
+                ctx.fillStyle = 'black';
+                ctx.beginPath();
+                ctx.arc(this.size * 0.9, bodyBob - this.size * 0.1, this.size * 0.04, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Orejas
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.moveTo(this.size * 0.6, bodyBob - this.size * 0.3);
+                ctx.lineTo(this.size * 0.7, bodyBob - this.size * 0.45);
+                ctx.lineTo(this.size * 0.8, bodyBob - this.size * 0.3);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+
+                // Patas (delanteras y traseras)
+                ctx.strokeStyle = '#a0522d';
+                ctx.lineWidth = 3;
+                
+                // Pata delantera
+                ctx.beginPath();
+                ctx.moveTo(this.size * 0.4, bodyBob + this.size * 0.3);
+                ctx.lineTo(this.size * 0.4 + legPhase * 0.2, bodyBob + this.size * 0.6 + legPhase);
+                ctx.stroke();
+
+                // Pata trasera
+                ctx.beginPath();
+                ctx.moveTo(-this.size * 0.4, bodyBob + this.size * 0.3);
+                ctx.lineTo(-this.size * 0.4 - legPhase * 0.2, bodyBob + this.size * 0.6 - legPhase);
+                ctx.stroke();
+
+                // Cola
+                ctx.beginPath();
+                ctx.moveTo(-this.size * 0.7, bodyBob - this.size * 0.1);
+                ctx.quadraticCurveTo(-this.size * 0.8, bodyBob - this.size * 0.3, -this.size * 0.6, bodyBob - this.size * 0.4);
+                ctx.stroke();
+
+                ctx.restore();
+            }
+        }
+
+
+        // --- FUNCIONES DE INICIALIZACIÓN ---
+
+        /**
+         * Interpola la altura de la montaña en un X% (0.0 a 1.0)
+         * Devuelve la altura de la montaña desde la *base* en vh.
+         */
+        function getMountainHeight(mountainType, xPercent) {
+            let points = (mountainType === 'back') ? mountainBackPoints : mountainFrontPoints;
+            let heightVh = (mountainType === 'back') ? 30 : 20; // Altura máxima en vh
+
+            const x = xPercent * 100; // Normaliza X a 0-100
+            
+            // Encuentra el segmento de línea
+            for (let i = 0; i < points.length - 1; i++) {
+                const p1 = points[i];
+                const p2 = points[i + 1];
+                if (x >= p1.x && x <= p2.x) {
+                    // Interpola Y (que está en % de 0 a 100, desde arriba)
+                    const slope = (p2.y - p1.y) / (p2.x - p1.x);
+                    const yPercent = p1.y + slope * (x - p1.x);
+                    // Convierte Y% a altura Vh real desde la base (0-20 o 0-30)
+                    return (100 - yPercent) / 100 * heightVh;
+                }
+            }
+            // Si x está fuera de los puntos definidos (ej. < 0 o > 100), interpola desde el borde
+            if (x < points[0].x) {
+                return (100 - points[0].y) / 100 * heightVh;
+            } else if (x > points[points.length - 1].x) {
+                return (100 - points[points.length - 1].y) / 100 * heightVh;
+            }
+            return 0; // Fallback
+        }
+
+        /**
+         * Genera todos nuestros elementos al inicio o al redimensionar
+         */
+        function initializeAssets() {
+            // Ajustar tamaño del canvas
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+
+            // Generar estrellas de fondo
+            stars = [];
+            for (let i = 0; i < 250; i++) {
+                stars.push({
+                    x: Math.random() * width,
+                    y: Math.random() * height,
+                    radius: Math.random() * 1.5 + 0.5,
+                    opacity: 0.5 + Math.random() * 0.5,
+                    twinkleDir: (Math.random() > 0.5 ? 1 : -1) * 0.01 // Dirección del parpadeo
+                });
+            }
+
+            // Generar flores en las montañas
+            mountainFlowers = [];
+            for (let i = 0; i < 200; i++) { // Flores traseras
+                const x = Math.random(); // 0 a 1
+                const yMaxVh = getMountainHeight('back', x);
+                const yVh = Math.pow(Math.random(), 0.5) * yMaxVh; // Distribución (más cerca de la cima)
+                mountainFlowers.push({
+                    x: x * width,
+                    y: height - (yVh * height / 100), // Convertir vh a píxeles
+                    size: Math.random() * 6 + 5,
+                    petalColor: flowerColors[Math.floor(Math.random() * flowerColors.length)],
+                    centerColor: '#fef08a'
+                });
+            }
+            for (let i = 0; i < 150; i++) { // Flores frontales
+                const x = Math.random(); // 0 a 1
+                const yMaxVh = getMountainHeight('front', x);
+                const yVh = Math.pow(Math.random(), 0.5) * yMaxVh;
+                mountainFlowers.push({
+                    x: x * width,
+                    y: height - (yVh * height / 100), 
+                    size: Math.random() * 6 + 5,
+                    petalColor: flowerColors[Math.floor(Math.random() * flowerColors.length)],
+                    centerColor: '#fef08a',
+                    z: 1 // Para dibujar en la capa frontal
+                });
+            }
+            // Ordenar flores por Y para dibujarlas de atrás hacia adelante
+            mountainFlowers.sort((a, b) => a.y - b.y);
+
+            // Generar estrellas fugaces
+            shootingStars = [];
+            for (let i = 0; i < 3; i++) {
+                shootingStars.push(new ShootingStar());
+            }
+
+            // Generar perritos
+            runningDogs = [];
+            for (let i = 0; i < 3; i++) { // 3 perritos
+                runningDogs.push(new RunningDog());
+            }
+        }
+
+        // --- FUNCIONES DE DIBUJO (se llaman en el bucle) ---
+
+        function drawSky() {
+            const skyGradient = ctx.createLinearGradient(0, 0, 0, height);
+            skyGradient.addColorStop(0, '#4a004a');    // Noche morada
+            skyGradient.addColorStop(0.5, '#8e2de2');  // Púrpura
+            skyGradient.addColorStop(0.8, '#ff8c00');  // Naranja
+            skyGradient.addColorStop(1, '#ffcc99');    // Amarillo pálido (horizonte)
+            ctx.fillStyle = skyGradient;
+            ctx.fillRect(0, 0, width, height);
+        }
+
+        function drawSun() {
+            ctx.save();
+            ctx.fillStyle = '#ffcc99';
+            ctx.shadowColor = 'rgba(255, 140, 0, 0.7)';
+            ctx.shadowBlur = 40;
+            ctx.globalAlpha = 0.7;
+            ctx.beginPath();
+            ctx.arc(width / 2, height * 0.55, 40, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+
+        function drawStars() {
+            stars.forEach(star => {
+                // Actualizar parpadeo
+                star.opacity += star.twinkleDir;
+                if (star.opacity > 1 || star.opacity < 0.5) {
+                    star.twinkleDir *= -1; // Invertir dirección
+                }
+                ctx.fillStyle = `rgba(255, 255, 255, ${star.opacity})`;
+                ctx.beginPath();
+                ctx.arc(star.x, star.y, star.radius, 0, Math.PI * 2);
+                ctx.fill();
+            });
+        }
+
+        // Dibuja un polígono de montaña
+        function drawMountain(points, heightVh, color) {
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.moveTo(0, height); // Inicio en esquina inferior izquierda
+            
+            // Dibuja la línea de la montaña
+            points.forEach(p => {
+                const x = p.x / 100 * width;
+                // Calcula la 'y' basado en el % de altura (p.y) y la altura máxima (heightVh)
+                const y = height - ((100 - p.y) / 100 * (heightVh / 100) * height);
+                ctx.lineTo(x, y);
+            });
+            
+            ctx.lineTo(width, height); // Fin en esquina inferior derecha
+            ctx.closePath();
+            ctx.fill();
+        }
+
+        // Dibuja las flores de la montaña (en dos capas)
+        function drawMountainFlowersLayer(isFrontLayer) {
+            mountainFlowers.filter(f => (isFrontLayer ? f.z : !f.z)).forEach(flower => {
+                // Dibuja la flor (círculos simples)
+                ctx.fillStyle = flower.petalColor;
+                ctx.shadowColor = flower.petalColor;
+                ctx.shadowBlur = 8;
+                ctx.beginPath();
+                ctx.arc(flower.x, flower.y, flower.size / 2, 0, Math.PI * 2);
+                ctx.fill();
+                // Centro
+                ctx.fillStyle = flower.centerColor;
+                ctx.shadowColor = flower.centerColor;
+                ctx.shadowBlur = 3;
+                ctx.beginPath();
+                ctx.arc(flower.x, flower.y, flower.size * 0.2, 0, Math.PI * 2);
+                ctx.fill();
+            });
+            ctx.shadowBlur = 0; // Reset blur
+        }
+
+        function drawEasel() {
+            const x = width * 0.15;
+            const y = height - (height * 0.08) - 120; // 8vh desde abajo + 120px de altura
+            ctx.save();
+            ctx.fillStyle = '#6b462a'; // Madera
+            ctx.strokeStyle = '#4d2d18'; // Madera oscura
+            ctx.lineWidth = 4;
+            
+            // Patas
+            ctx.beginPath();
+            ctx.moveTo(x + 10, y + 140);
+            ctx.lineTo(x + 25, y + 20);
+            ctx.moveTo(x + 60, y + 140);
+            ctx.lineTo(x + 45, y + 20);
+            ctx.stroke();
+
+            // Lienzo
+            ctx.translate(x + 35, y + 40);
+            ctx.rotate(-0.05); // Ligeros 3 grados
+            ctx.fillStyle = '#fff';
+            ctx.fillRect(-30, -40, 60, 80);
+            
+            // Pintura en el lienzo (reflejo de la escena)
+            const paintGradient = ctx.createLinearGradient(0, -40, 0, 40);
+            paintGradient.addColorStop(0.2, '#ff8c00'); // Naranja
+            paintGradient.addColorStop(0.5, '#8e2de2'); // Púrpura
+            paintGradient.addColorStop(1, '#0c4a2b'); // Verde montaña
+            ctx.globalAlpha = 0.6;
+            ctx.fillStyle = paintGradient;
+            ctx.fillRect(-30, -40, 60, 80);
+            ctx.globalAlpha = 1;
+
+            // Marco
+            ctx.strokeRect(-30, -40, 60, 80);
+            ctx.restore();
+        }
+
+        // Dibuja el texto con ajuste de línea automático
+        function drawMessage() {
+            ctx.save();
+            // Tamaño de fuente responsivo, con un máximo de 56px
+            ctx.font = `bold ${Math.min(width * 0.05, 56)}px "Dancing Script"`;
+            ctx.fillStyle = 'white';
+            ctx.textAlign = 'center';
+            ctx.shadowColor = 'rgba(255, 255, 255, 0.8)';
+            ctx.shadowBlur = 15;
+            
+            const text = "Viri, que tu arte siga iluminado y haciendo más lindo este mundo";
+            const x = width / 2;
+            const y = height * 0.1; // 10% desde arriba
+            const maxWidth = width * 0.9; // 90% del ancho
+            const lineHeight = 60;
+
+            let words = text.split(' ');
+            let line = '';
+            let currentY = y;
+
+            // Bucle para ajustar palabras a líneas
+            for(let n = 0; n < words.length; n++) {
+                let testLine = line + words[n] + ' ';
+                let metrics = ctx.measureText(testLine);
+                let testWidth = metrics.width;
+                if (testWidth > maxWidth && n > 0) {
+                    ctx.fillText(line, x, currentY);
+                    line = words[n] + ' ';
+                    currentY += lineHeight;
+                } else {
+                    line = testLine;
+                }
+            }
+            ctx.fillText(line, x, currentY); // Dibuja la última línea
+            ctx.restore();
+        }
+
+        // NUEVA FUNCIÓN para dibujar el texto de "Haz Click"
+        function drawClickPrompt() {
+            const promptText = "Haz click para iluminar el mundo"; 
+            
+            ctx.save();
+            
+            // Calculamos la opacidad y el brillo del pulso
+            const pulseOpacity = 0.7 + promptPulse * 0.3; // Oscila entre 0.7 y 1.0
+            const pulseBlur = 10 + promptPulse * 8; // Oscila entre 10 y 18
+
+            ctx.globalAlpha = pulseOpacity; // Aplicamos la opacidad del pulso
+            
+            // Usar la fuente "Dancing Script" para que sea acorde
+            let fontSize = Math.min(width * 0.03, 24); // <-- 3% del ancho, max 24px. Un poco más grande.
+            ctx.font = `bold ${fontSize}px "Dancing Script", cursive`; // <-- FUENTE CAMBIADA
+            ctx.fillStyle = 'rgba(255, 255, 255, 1)'; // <-- Color blanco sólido (la opacidad la da globalAlpha)
+            ctx.textAlign = 'center';
+            
+            // Sombra más estética (un brillo amarillo)
+            ctx.shadowColor = 'rgba(255, 255, 200, 0.8)'; // <-- Sombra/brillo amarillo
+            ctx.shadowBlur = pulseBlur; // <-- Brillo pulsante
+            
+            // Posición en la parte inferior central
+            const x = width / 2;
+            const y = height * 0.40; // <-- Misma posición que antes
+            
+            ctx.fillText(promptText, x, y);
+            ctx.restore();
+        }
+
+        // --- BUCLE PRINCIPAL DE ANIMACIÓN ---
+        function animate() {
+            // Limpiar canvas
+            ctx.clearRect(0, 0, width, height);
+            
+            // ACTUALIZAR variable de pulso
+            promptPulse = (Math.sin(Date.now() * 0.003) + 1) / 2; // Oscila entre 0 y 1
+
+            // 1. Dibujar fondo
+            drawSky();
+            drawSun();
+            
+            // 2. Dibujar estrellas
+            drawStars();
+            
+            // 3. Dibujar estrellas fugaces (actualizar y dibujar)
+            shootingStars.forEach(s => { s.update(); s.draw(); });
+
+            // 4. Dibujar montaña trasera y sus flores
+            drawMountain(mountainBackPoints, 30, '#0c4a2b');
+            drawMountainFlowersLayer(false); // Flores de la capa trasera
+
+            // 5. Dibujar montaña frontal y sus flores
+            drawMountain(mountainFrontPoints, 20, '#052e16');
+            drawMountainFlowersLayer(true); // Flores de la capa frontal
+
+            // 6. Dibujar perritos (actualizar y dibujar)
+            runningDogs.forEach(dog => {
+                dog.update();
+                dog.draw();
+            });
+
+            // 7. Dibujar caballete
+            drawEasel();
+
+            // 8. Dibujar texto
+            drawMessage();
+            if (promptVisible) {
+                drawClickPrompt(); // <-- AHORA SE DIBUJA CONDICIONALMENTE
+            }
+            
+            // 9. Dibujar partículas de clic (actualizar y dibujar)
+            clickParticles.forEach((p, index) => {
+                p.update();
+                p.draw();
+                if (p.opacity <= 0) {
+                    clickParticles.splice(index, 1); // Eliminar partículas muertas
+                }
+            });
+            
+            // Siguiente frame
+            requestAnimationFrame(animate);
+        }
+
+        // --- EVENT LISTENERS ---
+
+        // Ajustar al cambiar tamaño de ventana
+        window.addEventListener('resize', () => {
+            initializeAssets(); // Regenerar todo con nuevos tamaños
+        });
+
+        // Manejador de Clic para crear partículas
+        canvas.addEventListener('click', (e) => {
+            if (promptVisible) {
+                promptVisible = false; // <-- DESAPARECE EL PROMPT AL HACER CLICK
+            }
+
+            const numElements = Math.floor(Math.random() * 3) + 2; // 2 a 4 elementos
+            for (let i = 0; i < numElements; i++) {
+                clickParticles.push(new Particle(e.clientX, e.clientY));
+            }
+        });
+
+        // Iniciar todo
+        initializeAssets();
+        animate();
+
+    </script>
+</body>
+</html>
